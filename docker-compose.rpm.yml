@@ -107,6 +107,10 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?falta OPENAI_API_KEY}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://openrouter.ai/api/v1}
       OPENAI_MODEL: ${OPENAI_MODEL:-openai/gpt-4o-mini}
+      # Razonamiento (vacío | off | low | medium | high) y modelos de respaldo
+      # (CSV). Qué hace cada uno: .env.example de nea-agent.
+      OPENAI_REASONING: ${OPENAI_REASONING:-}
+      OPENAI_FALLBACK_MODELS: ${OPENAI_FALLBACK_MODELS:-}
       AUDIO_MODEL: ${AUDIO_MODEL:-google/gemini-2.5-flash-lite}
       HISTORY_WINDOW: ${HISTORY_WINDOW:-10}
       # VACÍA = atiende a todos los leads. Con valor, solo a esas identidades.
