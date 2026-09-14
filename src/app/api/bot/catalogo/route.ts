@@ -1,5 +1,6 @@
 import { apiError } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { searchCatalog } from "@/server/inventory/catalog-search";
 import { inventoryDisabledResponse, inventoryEnabled } from "@/server/inventory/flag";
 import { getCatalog } from "@/server/inventory/queries";
 
@@ -28,21 +29,23 @@ export async function GET(req: Request) {
     return apiError(409, "no_org", "La instancia aún no tiene organización");
   }
 
-  const q = new URL(req.url).searchParams.get("q")?.trim().toLowerCase() ?? "";
+  const q = new URL(req.url).searchParams.get("q") ?? "";
   const catalog = await getCatalog(organizationId);
   const categoryById = new Map(catalog.categories.map((c) => [c.id, c]));
 
-  const modelos = catalog.models
-    .filter((m) => m.active)
-    .filter((m) => {
-      if (!q) return true;
-      const cat = categoryById.get(m.categoryId);
-      return [m.name, m.brand ?? "", cat?.name ?? "", m.description ?? ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
+  // Por palabras y con los nombres de obra ("retro", "retropala", "pala",
+  // "bobcat"): con la búsqueda literal, "retro 406" no traía la 406 y el agente
+  // le dijo a un lead que no la teníamos. Ver catalog-search.ts.
+  const modelos = searchCatalog(
+    q,
+    catalog.models.filter((m) => m.active),
+    (m) => ({
+      name: m.name,
+      brand: m.brand,
+      category: categoryById.get(m.categoryId)?.name ?? null,
+      description: m.description,
     })
-    .map((m) => ({
+  ).map((m) => ({
       modeloId: m.id,
       nombre: m.name,
       marca: m.brand,

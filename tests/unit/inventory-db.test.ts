@@ -352,6 +352,62 @@ describe.runIf(dbAvailable)("inventario contra Postgres real", () => {
     ).toBeNull();
   });
 
+  it("la reserva viva de la conversación sale con el nombre de la máquina", async () => {
+    const { getDb, schema } = await import("@/lib/db");
+    const { newId } = await import("@/lib/db/ids");
+    const { eq } = await import("drizzle-orm");
+    const { issueRentalOffers } = await import("@/server/inventory/offers");
+    const { createTentativeRental, findActiveRentalWithModel } = await import(
+      "@/server/inventory/reservations"
+    );
+    const db = getDb();
+
+    const contacto = newId("contact");
+    await db.insert(schema.contact).values({
+      id: contacto,
+      organizationId: orgId,
+      name: "Con reserva",
+      waIdentity: `activa-${orgId.slice(-8)}`,
+    });
+    const conversacion = newId("conversation");
+    await db.insert(schema.conversation).values({
+      id: conversacion,
+      organizationId: orgId,
+      contactId: contacto,
+      channel: "whatsapp",
+    });
+
+    expect(await findActiveRentalWithModel(orgId, conversacion)).toBeNull();
+
+    const [oferta] = await issueRentalOffers(orgId, conversacion, [
+      {
+        modelId,
+        unitId: unitA,
+        period: { from: day(110), to: day(112) },
+        hoursPerDay: 8,
+        quotedAmountCents: 100_00,
+        label: "activa",
+      },
+    ]);
+    const tentativa = await createTentativeRental({
+      organizationId: orgId,
+      conversationId: conversacion,
+      offerId: oferta!.offerId,
+      createdBy: "agente",
+    });
+
+    const activa = await findActiveRentalWithModel(orgId, conversacion);
+    expect(activa?.rental.id).toBe(tentativa.id);
+    expect(activa?.modelName).toBe("Retro de prueba");
+
+    // Cancelada ya no es "ya tiene una tomada".
+    await db
+      .update(schema.rental)
+      .set({ status: "cancelada" })
+      .where(eq(schema.rental.id, tentativa.id));
+    expect(await findActiveRentalWithModel(orgId, conversacion)).toBeNull();
+  });
+
   it("el job de expiración cancela la tentativa vencida y libera la unidad", async () => {
     const { getDb, schema } = await import("@/lib/db");
     const { newId } = await import("@/lib/db/ids");

@@ -7,6 +7,11 @@ import { isWindowOpen, windowRemainingMs } from "@/server/inbox/window";
 // 017 (fork RPM) — origen de anuncio: contexto de apertura + ventana de 72h.
 import { atribucionEnabled } from "@/server/attribution/flag";
 import { getAttributionForConversation } from "@/server/attribution/store";
+// 017 — la máquina que el lead ya tiene tomada, para que el agente no se la re-ofrezca.
+import { inventoryEnabled } from "@/server/inventory/flag";
+import { offerLabel } from "@/server/inventory/period-label";
+import { FULL_DAY_HOURS } from "@/server/inventory/quote";
+import { findActiveRentalWithModel } from "@/server/inventory/reservations";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +125,13 @@ export async function GET(req: Request) {
     )
     .limit(1);
 
+  // 017 — La máquina que este lead YA tiene en esta conversación. Sin esto el
+  // agente no lo sabía en el turno siguiente a reservar: tomó una 416E y, a un
+  // "sí, dale", le volvió a preguntar "¿te la dejo tomada?".
+  const activa = inventoryEnabled()
+    ? await findActiveRentalWithModel(organizationId, conversation.id)
+    : null;
+
   return Response.json({
     contact: {
       id: contact.id,
@@ -157,6 +169,25 @@ export async function GET(req: Request) {
           body: attribution.body,
           ctwaClid: attribution.ctwaClid,
           startedAt: attribution.createdAt.toISOString(),
+        }
+      : null,
+    // 017 — null = no tiene ninguna máquina tomada, confirmada ni en curso.
+    reservaActiva: activa
+      ? {
+          reservaId: activa.rental.id,
+          estado: activa.rental.status,
+          modeloId: activa.modelId,
+          maquina: activa.modelName,
+          etiqueta: offerLabel(
+            activa.modelName,
+            activa.rental.period.from,
+            activa.rental.period.to,
+            activa.rental.hoursPerDay ?? FULL_DAY_HOURS
+          ),
+          desde: activa.rental.period.from.toISOString().slice(0, 10),
+          hasta: activa.rental.period.to.toISOString().slice(0, 10),
+          horasPorDia: activa.rental.hoursPerDay,
+          montoCotizadoCents: activa.rental.quotedAmountCents,
         }
       : null,
   });

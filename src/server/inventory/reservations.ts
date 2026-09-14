@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -155,6 +155,42 @@ export async function findActiveTentative(
         organizationId,
         eq(schema.rental.conversationId, conversationId),
         eq(schema.rental.status, "tentativa")
+      )
+    )
+    .orderBy(desc(schema.rental.createdAt))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * La reserva viva de la conversación —tentativa, confirmada o en curso— con el
+ * nombre de la máquina, para el contexto del agente. Solo alquileres: un
+ * bloqueo de mantenimiento no tiene conversación.
+ */
+export async function findActiveRentalWithModel(
+  organizationId: string,
+  conversationId: string
+): Promise<{
+  rental: typeof schema.rental.$inferSelect;
+  modelId: string;
+  modelName: string;
+} | null> {
+  const rows = await getDb()
+    .select({
+      rental: schema.rental,
+      modelId: schema.machineModel.id,
+      modelName: schema.machineModel.name,
+    })
+    .from(schema.rental)
+    .innerJoin(schema.machineUnit, eq(schema.rental.unitId, schema.machineUnit.id))
+    .innerJoin(schema.machineModel, eq(schema.machineUnit.modelId, schema.machineModel.id))
+    .where(
+      scoped(
+        schema.rental.organizationId,
+        organizationId,
+        eq(schema.rental.conversationId, conversationId),
+        eq(schema.rental.kind, "alquiler"),
+        inArray(schema.rental.status, ["tentativa", "confirmada", "en_curso"])
       )
     )
     .orderBy(desc(schema.rental.createdAt))
