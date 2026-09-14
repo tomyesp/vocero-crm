@@ -119,6 +119,32 @@ export async function upsertFicha(input: {
   return { ficha: merged };
 }
 
+/**
+ * Vacía la ficha: el `/reset` de las líneas de prueba, que promete tratar al
+ * número como un lead nuevo. Misma puerta y mismo acotamiento por organización
+ * que `upsertFicha`: vaciar también es escribir la ficha de un cliente ajeno.
+ *
+ * Devuelve `false` si el contacto no existe en esa organización.
+ */
+export async function clearFicha(input: {
+  organizationId: string;
+  contactId: string;
+}): Promise<boolean> {
+  const db = getDb();
+  const updated = await db
+    .update(schema.contact)
+    .set({ ficha: {}, updatedAt: new Date() })
+    .where(
+      scoped(
+        schema.contact.organizationId,
+        input.organizationId,
+        eq(schema.contact.id, input.contactId)
+      )
+    )
+    .returning({ id: schema.contact.id });
+  return updated.length === 1;
+}
+
 export function serializeFicha(
   contact: typeof schema.contact.$inferSelect
 ): Ficha {

@@ -369,8 +369,8 @@ describe.runIf(dbAvailable)("mover la reserva del propio lead", () => {
   });
 
   async function offerFor(period: { from: Date; to: Date }) {
-    const { replaceRentalOffers } = await import("@/server/inventory/offers");
-    const issued = await replaceRentalOffers(orgId, convId, [
+    const { issueRentalOffers } = await import("@/server/inventory/offers");
+    const issued = await issueRentalOffers(orgId, convId, [
       {
         modelId,
         unitId,

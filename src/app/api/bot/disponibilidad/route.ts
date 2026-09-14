@@ -11,7 +11,8 @@ import {
   TRANSFER_BUFFER_DAYS,
   type Period,
 } from "@/server/inventory/availability";
-import { replaceRentalOffers, type OfferDraft } from "@/server/inventory/offers";
+import { issueRentalOffers, type OfferDraft } from "@/server/inventory/offers";
+import { fmtHours, offerLabel } from "@/server/inventory/period-label";
 import { computeQuote, FULL_DAY_HOURS, getCurrentRate } from "@/server/inventory/quote";
 
 export const dynamic = "force-dynamic";
@@ -42,15 +43,6 @@ function parseDay(raw: string | null): Date | null {
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00.000Z` : raw;
   const t = Date.parse(iso);
   return Number.isNaN(t) ? null : new Date(t);
-}
-
-function fmtDay(d: Date): string {
-  return d.toLocaleDateString("es-AR", { day: "numeric", month: "short", timeZone: "UTC" });
-}
-
-/** 8, no "8.0"; 4,5 con coma, que es como se escribe media jornada acá. */
-function fmtHours(h: number): string {
-  return Number.isInteger(h) ? String(h) : h.toFixed(1).replace(".", ",");
 }
 
 function isoDay(d: Date): string {
@@ -87,9 +79,10 @@ async function draftFor(
     period,
     hoursPerDay,
     quotedAmountCents: quote.totalCents,
-    // Las horas van en la etiqueta que ve el lead: un precio de alquiler por
-    // hora sin las horas al lado no se puede ni verificar ni discutir.
-    label: `${model.name}, ${fmtDay(period.from)} al ${fmtDay(period.to)}, ${fmtHours(hoursPerDay)} hs/día`,
+    // Último día de USO y días contados, no el día de devolución: con la
+    // etiqueta vieja ("12 sept al 13 sept") un lead vio dos días cotizados a
+    // precio de uno. Ver period-label.ts.
+    label: offerLabel(model.name, period.from, period.to, hoursPerDay),
   };
 }
 
@@ -182,11 +175,15 @@ export async function GET(req: Request) {
     }
   }
 
-  // Reemplazo completo de la oferta de la conversación (la vigente es la última).
-  const issued = await replaceRentalOffers(organizationId, conversationId, [
-    ...drafts,
-    ...alternativeDrafts,
-  ]);
+  // Las ofertas de ESTE modelo (y de las alternativas) reemplazan a las suyas
+  // anteriores; las de otras máquinas siguen vigentes, para que el lead pueda
+  // comparar y elegir cualquiera de las que se le mostraron.
+  const issued = await issueRentalOffers(
+    organizationId,
+    conversationId,
+    [...drafts, ...alternativeDrafts],
+    [modelId]
+  );
   const serialize = (o: (typeof issued)[number]) => ({
     ofertaId: o.offerId,
     modeloId: o.modelId,

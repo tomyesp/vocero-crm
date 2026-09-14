@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -37,14 +37,25 @@ export type OfferDraft = {
 };
 
 /**
- * Reemplaza la oferta vigente de la conversación (la válida es siempre la
- * última ronda) e inserta la nueva. Las consumidas no se tocan: son historia
- * de reservas reales.
+ * Emite ofertas para la conversación.
+ *
+ * Reemplaza solo las vigentes de los MISMOS modelos (`supersedeModelIds` más
+ * los modelos de los drafts): una consulta nueva por la misma máquina deja sin
+ * efecto la anterior —cambiaron las fechas o las horas—, pero las ofertas de
+ * OTRAS máquinas siguen reservables.
+ *
+ * Antes se borraba todo, y eso rompía la comparación más común del negocio: el
+ * lead pregunta por dos retros, el agente consulta una y después la otra, y la
+ * segunda consulta mataba la oferta de la primera. Cuando el lead eligió la
+ * primera ya no se podía tomar, y el agente terminó tomando la otra.
+ *
+ * Las consumidas no se tocan: son historia de reservas reales.
  */
-export async function replaceRentalOffers(
+export async function issueRentalOffers(
   organizationId: string,
   conversationId: string,
-  drafts: OfferDraft[]
+  drafts: OfferDraft[],
+  supersedeModelIds: string[] = []
 ): Promise<IssuedOffer[]> {
   const db = getDb();
   const expiresAt = new Date(Date.now() + OFFER_TTL_MS);
@@ -60,17 +71,23 @@ export async function replaceRentalOffers(
     label: d.label,
     expiresAt,
   }));
+  const superseded = [
+    ...new Set([...supersedeModelIds, ...drafts.map((d) => d.modelId)]),
+  ];
   await db.transaction(async (tx) => {
-    await tx
-      .delete(schema.rentalOffer)
-      .where(
-        scoped(
-          schema.rentalOffer.organizationId,
-          organizationId,
-          eq(schema.rentalOffer.conversationId, conversationId),
-          isNull(schema.rentalOffer.consumedAt)
-        )
-      );
+    if (superseded.length > 0) {
+      await tx
+        .delete(schema.rentalOffer)
+        .where(
+          scoped(
+            schema.rentalOffer.organizationId,
+            organizationId,
+            eq(schema.rentalOffer.conversationId, conversationId),
+            inArray(schema.rentalOffer.modelId, superseded),
+            isNull(schema.rentalOffer.consumedAt)
+          )
+        );
+    }
     if (rows.length > 0) await tx.insert(schema.rentalOffer).values(rows);
   });
   return rows.map((r) => ({

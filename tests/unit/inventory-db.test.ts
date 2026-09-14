@@ -194,11 +194,11 @@ describe.runIf(dbAvailable)("inventario contra Postgres real", () => {
   });
 
   it("la tentativa nace de una oferta válida, la consume y expira sola", async () => {
-    const { replaceRentalOffers } = await import("@/server/inventory/offers");
+    const { issueRentalOffers } = await import("@/server/inventory/offers");
     const { createTentativeRental } = await import("@/server/inventory/reservations");
     const { validateOffer } = await import("@/server/inventory/offers");
 
-    const [offer] = await replaceRentalOffers(orgId, convId, [
+    const [offer] = await issueRentalOffers(orgId, convId, [
       {
         modelId,
         unitId: unitB,
@@ -226,6 +226,130 @@ describe.runIf(dbAvailable)("inventario contra Postgres real", () => {
     // Consumo único: la misma oferta ya no vale.
     const otraVez = await validateOffer(orgId, convId, offer!.offerId);
     expect(otraVez.ok).toBe(false);
+  });
+
+  it("las ofertas de OTRA máquina sobreviven; las de la misma se reemplazan", async () => {
+    const { getDb, schema } = await import("@/lib/db");
+    const { newId } = await import("@/lib/db/ids");
+    const { eq } = await import("drizzle-orm");
+    const { issueRentalOffers, validateOffer } = await import("@/server/inventory/offers");
+    const db = getDb();
+
+    // Una segunda máquina en la misma categoría: la comparación de siempre.
+    const [base] = await db
+      .select({ categoryId: schema.machineModel.categoryId })
+      .from(schema.machineModel)
+      .where(eq(schema.machineModel.id, modelId));
+    const otroModelo = newId("machineModel");
+    await db.insert(schema.machineModel).values({
+      id: otroModelo,
+      organizationId: orgId,
+      categoryId: base!.categoryId,
+      name: "Otra retro de prueba",
+    });
+    const otraUnidad = newId("machineUnit");
+    await db.insert(schema.machineUnit).values({
+      id: otraUnidad,
+      organizationId: orgId,
+      modelId: otroModelo,
+      internalCode: "T-C",
+      usageHours: 0,
+    });
+
+    const draft = (m: string, u: string, desde: number) => ({
+      modelId: m,
+      unitId: u,
+      period: { from: day(desde), to: day(desde + 2) },
+      hoursPerDay: 8,
+      quotedAmountCents: 100_00,
+      label: `prueba ${desde}`,
+    });
+
+    const [retroA] = await issueRentalOffers(orgId, convId, [draft(modelId, unitB, 70)], [modelId]);
+    const [retroB] = await issueRentalOffers(orgId, convId, [draft(otroModelo, otraUnidad, 70)], [otroModelo]);
+    // El lead comparó dos máquinas: las DOS se pueden tomar.
+    expect((await validateOffer(orgId, convId, retroA!.offerId)).ok).toBe(true);
+    expect((await validateOffer(orgId, convId, retroB!.offerId)).ok).toBe(true);
+
+    // Otra consulta por la primera, con otras fechas, deja sin efecto SU oferta vieja…
+    const [retroA2] = await issueRentalOffers(orgId, convId, [draft(modelId, unitB, 80)], [modelId]);
+    expect(await validateOffer(orgId, convId, retroA!.offerId)).toMatchObject({
+      ok: false,
+      reason: "oferta_desconocida",
+    });
+    expect((await validateOffer(orgId, convId, retroA2!.offerId)).ok).toBe(true);
+    // …y la de la otra máquina sigue en pie.
+    expect((await validateOffer(orgId, convId, retroB!.offerId)).ok).toBe(true);
+
+    // Consultar un modelo que ya no tiene unidades libres también tumba su oferta vieja.
+    await issueRentalOffers(orgId, convId, [], [otroModelo]);
+    expect((await validateOffer(orgId, convId, retroB!.offerId)).ok).toBe(false);
+  });
+
+  it("el /reset de pruebas vacía la ficha y suelta la tentativa del agente", async () => {
+    const { getDb, schema } = await import("@/lib/db");
+    const { newId } = await import("@/lib/db/ids");
+    const { eq } = await import("drizzle-orm");
+    const { issueRentalOffers } = await import("@/server/inventory/offers");
+    const { createTentativeRental } = await import("@/server/inventory/reservations");
+    const { resetTestConversation } = await import("@/server/bot/reset");
+    const db = getDb();
+
+    // Conversación propia: las demás pruebas de la suite no la ven.
+    const contacto = newId("contact");
+    await db.insert(schema.contact).values({
+      id: contacto,
+      organizationId: orgId,
+      name: "Tester",
+      waIdentity: `reset-${orgId.slice(-8)}`,
+      ficha: { localidad_obra: "Palpalá", resultado: "reservo" },
+    });
+    const conversacion = newId("conversation");
+    await db.insert(schema.conversation).values({
+      id: conversacion,
+      organizationId: orgId,
+      contactId: contacto,
+      channel: "whatsapp",
+      aiEnabled: false,
+    });
+
+    const [oferta] = await issueRentalOffers(orgId, conversacion, [
+      {
+        modelId,
+        unitId: unitB,
+        period: { from: day(90), to: day(92) },
+        hoursPerDay: 8,
+        quotedAmountCents: 100_00,
+        label: "reset",
+      },
+    ]);
+    const tentativa = await createTentativeRental({
+      organizationId: orgId,
+      conversationId: conversacion,
+      offerId: oferta!.offerId,
+      createdBy: "agente",
+    });
+
+    const out = await resetTestConversation({ organizationId: orgId, conversationId: conversacion });
+    expect(out).toEqual({ cancelledRentals: 1 });
+
+    // Lead nuevo de verdad: sin ficha que el agente lea en el próximo turno…
+    const [c] = await db.select().from(schema.contact).where(eq(schema.contact.id, contacto));
+    expect(c!.ficha).toEqual({});
+    // …con la IA de vuelta…
+    const [conv] = await db
+      .select()
+      .from(schema.conversation)
+      .where(eq(schema.conversation.id, conversacion));
+    expect(conv!.aiEnabled).toBe(true);
+    // …y sin la máquina tomada de la prueba anterior.
+    const [r] = await db.select().from(schema.rental).where(eq(schema.rental.id, tentativa.id));
+    expect(r!.status).toBe("cancelada");
+
+    // Una conversación de otra organización no existe para este reset.
+    expect(
+      await resetTestConversation({ organizationId: "org_otra", conversationId: conversacion })
+    ).toBeNull();
   });
 
   it("el job de expiración cancela la tentativa vencida y libera la unidad", async () => {

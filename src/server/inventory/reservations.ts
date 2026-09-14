@@ -11,7 +11,7 @@ import {
 } from "@/server/inventory/availability";
 import {
   consumeOffer,
-  replaceRentalOffers,
+  issueRentalOffers,
   validateOffer,
   type IssuedOffer,
 } from "@/server/inventory/offers";
@@ -99,7 +99,7 @@ async function buildRaceRecovery(
   );
   if (freeUnits.length > 0) {
     const unit = freeUnits[0]!;
-    const fresh = await replaceRentalOffers(organizationId, conversationId, [
+    const fresh = await issueRentalOffers(organizationId, conversationId, [
       {
         modelId: offer.modelId,
         unitId: unit.id,
