@@ -119,7 +119,8 @@ services:
       TESTER_WA_IDS: ${TESTER_WA_IDS:-}
       COALESCE_SECONDS: ${COALESCE_SECONDS:-4}
       TYPING_DELAY_SECONDS: ${TYPING_DELAY_SECONDS:-0.5}
-      FOLLOWUP_HOURS: ${FOLLOWUP_HOURS:-4}
+      # 0 = el agente no escribe primero nunca (ver .env.example de nea-agent)
+      FOLLOWUP_HOURS: ${FOLLOWUP_HOURS:-0}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/nea
       PORT: 8000
       CAPTURE_PAYLOADS: "false"
