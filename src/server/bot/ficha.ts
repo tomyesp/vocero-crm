@@ -63,6 +63,26 @@ export function normalizeFicha(raw: FichaInput): Ficha {
   return out;
 }
 
+/** Tope del nombre de contacto que puede llegar por la ficha. */
+const MAX_NAME_LEN = 80;
+
+/**
+ * 017 — El nombre REAL del lead, si la ficha lo trae en `nombre`.
+ *
+ * El contacto nace con el nombre de perfil de WhatsApp, que muchas veces no es
+ * un nombre ("H", "mis hijos los amo mucho"). Cuando el agente (o el dueño
+ * desde la bandeja) anota el nombre real en la ficha, ese pasa a ser el nombre
+ * del contacto y es el que se ve en la Bandeja (decisión del dueño,
+ * 2026-09-29). `null` o vacío no tocan el nombre: borrar el dato de la ficha no
+ * deja al contacto sin nombre.
+ */
+export function nombreDeFicha(patch: Ficha): string | null {
+  const v = patch.nombre;
+  if (typeof v !== "string") return null;
+  const nombre = v.trim().replace(/\s+/g, " ");
+  return nombre ? nombre.slice(0, MAX_NAME_LEN) : null;
+}
+
 /** Merge campo a campo: lo ausente se conserva, `null` explícito borra. */
 export function mergeFicha(prev: Ficha | null | undefined, patch: Ficha): Ficha {
   const out: Ficha = { ...(prev ?? {}) };
@@ -111,9 +131,10 @@ export async function upsertFicha(input: {
 
   const merged = mergeFicha(rows[0].ficha as Ficha | null, patch);
 
+  const nombre = nombreDeFicha(patch);
   await db
     .update(schema.contact)
-    .set({ ficha: merged, updatedAt: new Date() })
+    .set({ ficha: merged, updatedAt: new Date(), ...(nombre ? { name: nombre } : {}) })
     .where(alcance);
 
   return { ficha: merged };
