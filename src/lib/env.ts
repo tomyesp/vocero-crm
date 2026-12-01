@@ -62,6 +62,13 @@ const envSchema = z.object({
   NEA_BASE_URL: z.string().url().optional(),
   // 008: volumen local de adjuntos (constitución II: sin S3/R2).
   MEDIA_DIR: z.string().default("./.dev-media"),
+  // 018: avisos al equipo por Telegram. Sin token Y chat no se avisa nada.
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_CHAT_ID: z.string().optional(),
+  // Horas en que el aviso llega sin sonido, "desde-hasta" (cruza medianoche).
+  TELEGRAM_QUIET_HOURS: z.string().default("21-7"),
+  TELEGRAM_BASE_URL: z.string().url().default("https://api.telegram.org"),
+  ALERTS_TIMEZONE: z.string().default("America/Argentina/Buenos_Aires"),
   NODE_ENV: z.string().default("development"),
 });
 

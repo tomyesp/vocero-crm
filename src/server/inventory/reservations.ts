@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
 import { publish } from "@/server/events/bus";
+import { notify } from "@/server/notify";
 import {
   findAlternatives,
   findAvailableUnits,
@@ -292,6 +293,15 @@ export async function createTentativeRental(
       return inserted[0]!;
     });
     publish(organizationId, { type: "rental.updated", data: { rentalId: rental.id } });
+    if (input.createdBy === "agente") {
+      notify({
+        kind: "reserva",
+        organizationId,
+        conversationId,
+        unitId: rental.unitId,
+        period: offer.period,
+      });
+    }
     return rental;
   } catch (err) {
     if (!isExclusionViolation(err)) throw err;
@@ -382,6 +392,14 @@ export async function moveTentativeRental(
       return row;
     });
     publish(organizationId, { type: "rental.updated", data: { rentalId: rental.id } });
+    notify({
+      kind: "reserva",
+      organizationId,
+      conversationId,
+      unitId: rental.unitId,
+      period: offer.period,
+      moved: true,
+    });
     return rental;
   } catch (err) {
     if (!isExclusionViolation(err)) throw err;

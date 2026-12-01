@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { SendError, sendText } from "@/server/inbox/send";
+import { notify } from "@/server/notify";
 import { persistSandboxOutbound } from "@/server/lab/sandbox";
 
 export const dynamic = "force-dynamic";
@@ -86,6 +87,15 @@ export async function POST(req: Request) {
     return Response.json({ messageId: result.messageId });
   } catch (err) {
     if (err instanceof SendError) {
+      // 018 — Rechazado antes de salir: no habrá webhook `failed` que avise.
+      if (err.code !== "sandbox_violation") {
+        notify({
+          kind: "fallo",
+          organizationId,
+          conversationId: body.data.conversationId,
+          error: err.message,
+        });
+      }
       if (err.code === "window_closed") {
         return apiError(409, "window_closed", err.message);
       }

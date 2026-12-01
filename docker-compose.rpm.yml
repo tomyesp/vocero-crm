@@ -79,6 +79,10 @@ services:
       # Por la red interna: nunca sale a internet.
       NEA_BASE_URL: http://nea:8000
       MEDIA_DIR: /data/media
+      # 018 — avisos por Telegram. Vacías = apagados.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_QUIET_HOURS: ${TELEGRAM_QUIET_HOURS:-21-7}
     volumes:
       - rpm_media:/data/media
     depends_on:

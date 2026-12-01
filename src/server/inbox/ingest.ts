@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { normalizeMx } from "@/lib/meta/client";
 import { publish } from "@/server/events/bus";
+import { notify } from "@/server/notify";
 import { getCredentialsByPhoneNumberId } from "@/server/whatsapp/credentials";
 import { ensureAssetAvailable } from "@/server/whatsapp/media";
 import type {
@@ -451,6 +452,19 @@ export async function ingestInboundMessage(input: {
     .where(eq(schema.conversation.id, conversation.id));
 
   await onLeadActivity(organizationId, contact.id, waTimestamp);
+
+  // 018 — Lead nuevo = primer entrante de la conversación. No se usa `isNew`
+  // del contacto: si el primer intento muere después de crearlo, el reintento
+  // de Meta lo vería viejo y el aviso se perdería.
+  if (!conversation.lastInboundAt) {
+    notify({
+      kind: "lead",
+      organizationId,
+      conversationId: conversation.id,
+      type: input.type,
+      text: input.text,
+    });
+  }
 
   publish(organizationId, {
     type: "message.new",

@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
 import { publish } from "@/server/events/bus";
+import { notify } from "@/server/notify";
 import { toHandoffReason } from "@/server/bot/handoff";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,8 @@ const bodySchema = z.object({
    * (ver `server/bot/handoff`). Un motivo raro no puede costar el handoff.
    */
   reason: z.string().optional(),
+  /** 018: el motivo en palabras del agente, para el aviso al equipo. */
+  detail: z.string().optional(),
 });
 
 /**
@@ -67,6 +70,13 @@ export async function POST(req: Request) {
     publish(organizationId, {
       type: "conversation.updated",
       data: { conversation: { id: conv.id } },
+    });
+    notify({
+      kind: "handoff",
+      organizationId,
+      conversationId: conv.id,
+      reason: toHandoffReason(body.data.reason),
+      detail: body.data.detail,
     });
   }
   return Response.json({ ok: true });

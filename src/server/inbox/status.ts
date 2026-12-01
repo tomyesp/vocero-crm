@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { describeSendError } from "@/lib/meta/send-errors";
 import { publish } from "@/server/events/bus";
+import { notify } from "@/server/notify";
 import type { WebhookStatus } from "@/server/inbox/webhook";
 
 /** Orden monotónico de estados: nunca degradar (un delivered tardío no pisa read). */
@@ -69,4 +70,8 @@ export async function applyStatusUpdate(
       error,
     },
   });
+
+  if (error) {
+    notify({ kind: "fallo", organizationId, conversationId: msg.conversationId, error });
+  }
 }
